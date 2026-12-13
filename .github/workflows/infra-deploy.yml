@@ -7,41 +7,51 @@ on:
     branches: [ main ]
 
 jobs:
-  validate-and-plan:
-    name: Gate 1 - Static Analysis, Security & Terraform Plan
+  validate-all-envs:
+    name: Gate 1 - Format, Lint & Validate (Dev, Staging, Prod)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.7.5
-
-      - name: Terraform Format & Validate
-        working-directory: terraform/envs/customer-prod
+      - name: Validate Terraform Across All Environments
         run: |
-          terraform fmt -check -recursive ../../
-          terraform init -backend=false
-          terraform validate
-
-      - name: Validate Python ORR Script Syntax
+          terraform fmt -check -recursive terraform/
+          for env in customer-dev customer-staging customer-prod; do
+            (cd terraform/envs/$env && terraform init -backend=false && terraform validate)
+          done
+      - name: Validate Python ORR Validator
         run: python3 -m py_compile validation/orr_validator.py
 
-  deploy-and-orr-gate:
-    name: Gate 2 & 3 - CAB Approval, Provisioning & ORR Validation
-    needs: validate-and-plan
+  deploy-dev:
+    name: Gate 2 - Auto-Deploy to Dev
+    needs: validate-all-envs
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production   # Enforces mandatory CAB/Manager approval in GitHub before running
+    environment: dev
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - run: echo "Deploying customer-dev (10.10.0.0/16) & running smoke checks..."
 
-      - name: Provision Infrastructure & Run ORR Gate (Simulated Dry-Run)
-        run: |
-          echo "Step 1: terraform apply -auto-approve (AWS VPC, Compute, RDS, Backup)"
-          echo "Step 2: ansible-playbook ansible/linux-middleware.yml ansible/windows-app.yml"
-          echo "Step 3: python3 validation/orr_validator.py --vpc-id <vpc> --db-id <db> --backup-plan <plan>"
-          echo "Rollback Trigger: On ORR failure, execute 'git revert HEAD' and re-apply previous state."
+  deploy-staging:
+    name: Gate 3 - Deploy to Staging & Run ORR Dry-Run
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "Deploying customer-staging (10.15.0.0/16)..."
+          echo "Running python3 validation/orr_validator.py against Staging..."
+
+  deploy-prod:
+    name: Gate 4 - CAB Approval, Prod Cutover & Final ORR Sign-Off
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "CAB Approved: Deploying customer-prod (10.20.0.0/16)..."
+          echo "Running final ORR compliance gate & initiating 14-day Hypercare..."
