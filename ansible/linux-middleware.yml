@@ -1,0 +1,30 @@
+---
+- name: Configure Linux Middleware & Baseline Hardening
+  hosts: linux_app
+  become: yes
+  tasks:
+    - name: Update apt cache and apply security patches
+      ansible.builtin.apt:
+        update_cache: yes
+        upgrade: safe
+
+    - name: Install Nginx middleware and monitoring tools
+      ansible.builtin.apt:
+        name:
+          - nginx
+          - curl
+          - jq
+        state: present
+
+    - name: Allow port 8080 from VPC CIDR in UFW firewall
+      community.general.ufw:
+        rule: allow
+        port: '8080'
+        proto: tcp
+        src: 10.20.0.0/16
+
+    - name: Ensure Nginx service is enabled and running
+      ansible.builtin.systemd:
+        name: nginx
+        state: started
+        enabled: yes

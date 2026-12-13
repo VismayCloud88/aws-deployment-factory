@@ -1,0 +1,27 @@
+---
+- name: Configure Windows Enterprise / ERP Application Server
+  hosts: windows_app
+  tasks:
+    - name: Install IIS Web Server feature for enterprise web tier
+      ansible.windows.win_feature:
+        name: Web-Server
+        state: present
+        include_management_tools: yes
+
+    - name: Allow application traffic on port 8080 via Windows Firewall
+      community.windows.win_firewall_rule:
+        name: Allow-Enterprise-App-8080
+        localport: 8080
+        action: allow
+        direction: in
+        protocol: tcp
+        state: present
+        enabled: yes
+
+    - name: Install critical and security Windows updates
+      ansible.windows.win_updates:
+        category_names:
+          - CriticalUpdates
+          - SecurityUpdates
+        state: installed
+        reboot: yes
