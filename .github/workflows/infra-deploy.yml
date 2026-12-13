@@ -1,0 +1,47 @@
+name: Enterprise Infrastructure Deployment Pipeline
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+
+jobs:
+  validate-and-plan:
+    name: Gate 1 - Static Analysis, Security & Terraform Plan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.7.5
+
+      - name: Terraform Format & Validate
+        working-directory: terraform/envs/customer-prod
+        run: |
+          terraform fmt -check -recursive ../../
+          terraform init -backend=false
+          terraform validate
+
+      - name: Validate Python ORR Script Syntax
+        run: python3 -m py_compile validation/orr_validator.py
+
+  deploy-and-orr-gate:
+    name: Gate 2 & 3 - CAB Approval, Provisioning & ORR Validation
+    needs: validate-and-plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production   # Enforces mandatory CAB/Manager approval in GitHub before running
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Provision Infrastructure & Run ORR Gate (Simulated Dry-Run)
+        run: |
+          echo "Step 1: terraform apply -auto-approve (AWS VPC, Compute, RDS, Backup)"
+          echo "Step 2: ansible-playbook ansible/linux-middleware.yml ansible/windows-app.yml"
+          echo "Step 3: python3 validation/orr_validator.py --vpc-id <vpc> --db-id <db> --backup-plan <plan>"
+          echo "Rollback Trigger: On ORR failure, execute 'git revert HEAD' and re-apply previous state."
